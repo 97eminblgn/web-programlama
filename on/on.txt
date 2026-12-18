@@ -1,0 +1,408 @@
+@using System.Globalization
+@using System.Text.Json
+@model FormPage
+@{
+    var input = (AppointmentInput)Model.Input;
+    var services = (IReadOnlyList<ServiceDto>)ViewData["AppointmentServices"]!;
+    var vets = (IReadOnlyList<VetDto>)ViewData["AppointmentVets"]!;
+    var culture = CultureInfo.GetCultureInfo("tr-TR");
+    var chosenService = services.FirstOrDefault(x => x.Id == input.ServiceId);
+    var serviceInfo = JsonSerializer.Serialize(services.Select(s => new { id = s.Id, duration = $"{s.DurationMinutes} dk", price = $"{s.Price.ToString("N2", culture)} ₺" }));
+    var vetInfo = JsonSerializer.Serialize(vets.Select(v => new { id = v.Id, services = v.ServiceIds }));
+    var today = DateTime.Today;
+    var date = input.StartsAt == default ? today.AddDays(1) : input.StartsAt;
+    var startsAt = input.StartsAt == default ? "" : input.StartsAt.ToString("yyyy-MM-ddTHH:mm");
+    var appointmentId = ViewData["AppointmentId"] as int?;
+    foreach (var option in Model.Options["PetId"]) option.Selected = option.Value == input.PetId.ToString();
+    foreach (var option in Model.Options["ServiceId"]) option.Selected = option.Value == input.ServiceId.ToString();
+    foreach (var option in Model.Options["VeterinarianId"]) option.Selected = option.Value == input.VeterinarianId.ToString();
+}
+
+<div class="page-head">
+    <div><div class="eyebrow">BAKIM PLANI</div><h1>@Model.Title</h1><p>@Model.Subtitle</p></div>
+    <a class="btn btn-outline-primary" href="@Model.Back">← Randevulara dön</a>
+</div>
+<div class="form-grid appointment-form-grid">
+    <form class="form-panel" method="post" action="@Model.Action" id="record-form" data-appointment-form
+          data-slots-url="@Url.Action("AppointmentSlots", "Portal")" data-appointment-id="@appointmentId"
+          data-service-info="@serviceInfo" data-vet-info="@vetInfo">
+        @Html.AntiForgeryToken()
+        <div asp-validation-summary="All"></div>
+        @if (Model.Options["PetId"].Count == 0)
+        {
+            <div class="alert alert-info">Randevu almak için önce bir evcil hayvan ekleyin. <a href="/Portal/PetForm">Yeni dost ekle</a></div>
+        }
+        <div class="form-fields">
+            <div>
+                <label for="PetId" class="form-label">Evcil hayvan <span aria-hidden="true">*</span></label>
+                @Html.DropDownList("PetId", Model.Options["PetId"], "Dostunuzu seçin", new { @class = "form-select", required = "required" })
+                @Html.ValidationMessage("PetId")
+            </div>
+            <div>
+                <label for="ServiceId" class="form-label">Hizmet <span aria-hidden="true">*</span></label>
+                @Html.DropDownList("ServiceId", Model.Options["ServiceId"], "Hizmet seçin", new { @class = "form-select", required = "required", data_service_select = "" })
+                @Html.ValidationMessage("ServiceId")
+            </div>
+            <div>
+                <label for="VeterinarianId" class="form-label">Veteriner hekim</label>
+                @Html.DropDownList("VeterinarianId", Model.Options["VeterinarianId"], "Tüm hekimler", new { @class = "form-select", aria_describedby = "appointment-vet-help" })
+                <small id="appointment-vet-help" class="appointment-field-help">İsterseniz hekimi saatle birlikte seçebilirsiniz.</small>
+                @Html.ValidationMessage("VeterinarianId")
+            </div>
+            <div data-manual-time>
+                <label for="StartsAt" class="form-label">Randevu tarihi / saati <span aria-hidden="true">*</span></label>
+                @Html.TextBox("StartsAt", startsAt, new { @class = "form-control", type = "datetime-local", step = "600" })
+                <noscript><small class="appointment-field-help">Bir hekim seçin ve saati 10 dakikalık adımlarla girin. Uygunluk kaydettiğinizde kontrol edilir.</small></noscript>
+            </div>
+            <div data-slot-date-field hidden>
+                <label for="appointment-date" class="form-label">Randevu tarihi <span aria-hidden="true">*</span></label>
+                <input id="appointment-date" class="form-control" type="date" value="@date.ToString("yyyy-MM-dd")"
+                       min="@today.ToString("yyyy-MM-dd")" max="@today.AddYears(1).ToString("yyyy-MM-dd")" aria-describedby="slot-message" />
+            </div>
+        </div>
+        @Html.ValidationMessage("StartsAt")
+        <section class="slot-box appointment-slot-box" data-slot-picker hidden aria-labelledby="slot-heading">
+            <div class="appointment-slot-heading"><h2 id="slot-heading">Uygun saatler</h2><button type="button" class="btn btn-outline-primary btn-sm" id="load-slots">Saatleri yenile</button></div>
+            <p id="slot-message" role="status" tabindex="-1">Hizmet ve tarih seçerek uygun saatleri görün.</p>
+            <div id="slots" class="slots" role="group" aria-label="Uygun saat seçenekleri"></div>
+        </section>
+        <div class="form-actions">
+            <a class="btn btn-outline-primary" href="@Model.Back">Vazgeç</a>
+            <button type="submit" class="btn btn-primary" disabled="@(Model.Options["PetId"].Count == 0 ? "disabled" : null)">@(appointmentId.HasValue ? "Değişiklikleri kaydet" : "Randevu oluştur")</button>
+        </div>
+    </form>
+    <aside class="form-note appointment-service-note">
+        <h2>Hizmet özeti</h2>
+        <div class="appointment-service-summary" aria-live="polite">
+            <p data-service-placeholder hidden="@(chosenService is null ? null : "hidden")">Bir hizmet seçtiğinizde süre ve ücret burada görünür.</p>
+            <dl data-service-summary hidden="@(chosenService is null ? "hidden" : null)">
+                <div><dt>Süre</dt><dd data-service-duration>@(chosenService is null ? "" : $"{chosenService.DurationMinutes} dk")</dd></div>
+                <div><dt>Ücret</dt><dd data-service-price>@(chosenService is null ? "" : $"{chosenService.Price.ToString("N2", culture)} ₺")</dd></div>
+            </dl>
+        </div>
+        <p>@Model.Hint</p>
+    </aside>
+</div>
+
+
+@{ var signed=User.Identity?.IsAuthenticated==true; var action=ViewContext.RouteData.Values["action"]?.ToString(); var role=User.IsInRole("Admin")?"Yönetici":User.IsInRole("Veteriner")?"Veteriner hekim":"Hayvan sahibi"; }
+<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><meta name="theme-color" content="#20382F"/><title>@ViewData["Title"] · PatiTakip</title><link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css"/><link rel="stylesheet" href="~/css/pati.css" asp-append-version="true"/><link rel="stylesheet" href="~/css/portal.css" asp-append-version="true"/>
+@await RenderSectionAsync("Styles", required: false)</head>
+<body class="@(signed?"app-body":"auth-body")"><a class="skip-link" href="#main-content">İçeriğe geç</a>
+@if(signed){
+<aside class="sidebar"><a class="brand" href="/"><span class="brand-mark" aria-hidden="true">+</span><span>Pati<span class="brand-light">Takip</span><small>VETERİNER KLİNİK SİSTEMİ</small></span></a><button type="button" class="portal-menu-toggle" id="portal-menu-toggle" aria-controls="portal-menu" aria-expanded="false" hidden><img src="~/assets/icons/menu.svg" alt="" width="20" height="20"> Menü</button>
+<div id="portal-menu"><div class="nav-label">ÇALIŞMA ALANI</div>
+<nav aria-label="Ana menü">
+@foreach (var item in new[] { ("Index", "Genel bakış", "layout-dashboard"), ("Pets", User.IsInRole("Veteriner") ? "Hastalarım" : "Evcil hayvanlarım", "paw-print"), ("Appointments", "Randevular", "calendar-days"), ("Vaccines", "Aşı takvimi", "syringe"), ("Vets", "Veteriner hekimler", "stethoscope"), ("Services", "Hizmetler", "clipboard-list"), ("Mcp", "Klinik asistanı", "message-circle") }) {
+    var current = action == item.Item1 || item.Item1 == "Pets" && action is ("PetForm" or "PetDetails" or "SavePet") || item.Item1 == "Appointments" && action is ("AppointmentForm" or "AppointmentDetails" or "SaveAppointment") || item.Item1 == "Vaccines" && action is ("VaccineForm" or "SaveVaccine") || item.Item1 == "Vets" && action == "VetForm" || item.Item1 == "Services" && action == "ServiceForm";
+    <a class="nav-item @(current ? "active" : "")" aria-current="@(current ? "page" : null)" asp-controller="Portal" asp-action="@item.Item1"><img src="@Url.Content("~/assets/icons/" + item.Item3 + ".svg")" width="20" height="20" alt=""><span>@item.Item2</span></a>
+}
+</nav>
+@if (User.IsInRole("Admin")) {
+<nav aria-label="Yönetim"><div class="nav-label">YÖNETİM</div><a class="nav-item @(action == "Clinic" || action == "Hours" ? "active" : "")" asp-controller="Portal" asp-action="Clinic">Klinik &amp; saatler</a><a class="nav-item @(action == "Reports" ? "active" : "")" asp-controller="Portal" asp-action="Reports">Raporlar</a></nav>
+}
+<div class="sidebar-bottom"><div class="account"><span class="avatar" aria-hidden="true">@(User.Identity!.Name?.FirstOrDefault().ToString().ToUpper())</span><div><strong>@role</strong><small title="@User.Identity.Name">@User.Identity.Name</small></div></div><form method="post" action="/Account/Logout">@Html.AntiForgeryToken()<button class="logout" type="submit">Güvenli çıkış ↗</button></form></div></div></aside>
+<div class="workspace"><header class="topbar"><span class="breadcrumb-label">@role paneli <span>/</span> <strong>@ViewData["Title"]</strong></span><div class="topbar-right"><span class="topbar-date">@DateTime.Today.ToString("dd MMMM yyyy, dddd",System.Globalization.CultureInfo.GetCultureInfo("tr-TR"))</span><span class="role-label">PatiTakip</span></div></header><main class="main-content" id="main-content">
+@if(TempData["Success"] is string success){<div class="alert alert-success" role="status">@success</div>}@if(TempData["Error"] is string error){<div class="alert alert-danger" role="alert">@error</div>}
+@RenderBody()</main><footer class="app-footer"><span>© @DateTime.Now.Year PatiTakip</span><span>Veteriner kliniği · Randevu ve hasta takibi</span></footer></div>
+}else{<main class="auth-main" id="main-content">@RenderBody()</main>}
+<script src="~/lib/jquery/dist/jquery.min.js"></script><script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script><script src="~/lib/jquery-validation/dist/jquery.validate.min.js"></script><script src="~/lib/jquery-validation-unobtrusive/dist/jquery.validate.unobtrusive.min.js"></script><script>if(window.jQuery){$.extend($.validator.messages,{required:'Bu alan zorunludur.',email:'Geçerli bir e-posta girin.',number:'Geçerli bir sayı girin.',range:$.validator.format('{0} ile {1} arasında bir değer girin.'),maxlength:$.validator.format('En fazla {0} karakter girin.')});}</script>
+<script src="~/js/portal.js" asp-append-version="true"></script>
+@await RenderSectionAsync("Scripts",required:false)</body></html>
+
+@using System.Globalization
+@model AppointmentDetailsPage
+@{
+    var a = Model.Appointment;
+    ViewData["Title"] = "Randevu #" + a.Id;
+    var culture = CultureInfo.GetCultureInfo("tr-TR");
+    var canManage = Model.CanManage && AppointmentPresentation.IsUpcoming(a, DateTime.Now);
+    var vet = User.IsInRole("Veteriner");
+    var canDecide = (vet || User.IsInRole("Admin")) && a.Status is not ("Tamamlandi" or "IptalEdildi");
+}
+
+<div class="page-head">
+    <div><div class="eyebrow">RANDEVU DOSYASI #@a.Id</div><h1>@a.PetName · @a.ServiceName</h1><p>Randevu bilgileri, durum ve muayene notu.</p></div>
+    <a class="btn btn-outline-primary" href="/Portal/Appointments">← Randevulara dön</a>
+</div>
+@if (Model.Result is not null)
+{
+    <div class="appointment-result" role="status">
+        <div><h2>@Model.Result</h2><p>@a.PetName · @a.ServiceName · @a.VeterinarianName · @a.StartsAt.ToString("d MMMM yyyy, HH:mm", culture). Klinik onayı bekleniyor.</p></div>
+        <a class="btn btn-outline-primary" href="/">Genel bakış</a>
+    </div>
+}
+<div class="detail-grid appointment-detail">
+    <section class="panel">
+        <div class="panel-head"><h2>Randevu bilgileri</h2><span class="pill @a.Status">@AppointmentPresentation.StatusLabel(a.Status)</span></div>
+        <dl class="detail-list">
+            <div><dt>Evcil hayvan</dt><dd><a href="/Portal/PetDetails/@a.PetId">@a.PetName ↗</a></dd></div>
+            <div><dt>Hizmet</dt><dd>@a.ServiceName</dd></div>
+            <div><dt>Veteriner hekim</dt><dd>@a.VeterinarianName</dd></div>
+            <div><dt>Tarih / saat</dt><dd><time datetime="@a.StartsAt.ToString("yyyy-MM-ddTHH:mm")">@a.StartsAt.ToString("d MMMM yyyy, HH:mm", culture)</time></dd></div>
+            <div><dt>Kaydedilen süre</dt><dd>@a.DurationMinutes dakika</dd></div>
+            <div><dt>Kaydedilen ücret</dt><dd>@a.Price.ToString("N2", culture) ₺</dd></div>
+        </dl>
+        <div class="panel-body appointment-detail-footer">
+            <small>Süre ve ücret, randevu kaydedildiği andaki değerlerdir.</small>
+            @if (canManage)
+            {
+                <div class="appointment-detail-actions">
+                    <a class="btn btn-outline-primary" href="/Portal/AppointmentForm/@a.Id">Randevuyu düzenle</a>
+                    <form method="post" action="/Portal/CancelAppointment/@a.Id" data-appointment-cancel="@a.PetName · @a.StartsAt.ToString("d MMM yyyy HH:mm", culture)">
+                        @Html.AntiForgeryToken()
+                        <button class="btn btn-outline-danger" type="submit">Randevuyu iptal et</button>
+                    </form>
+                </div>
+            }
+        </div>
+    </section>
+    <section class="panel">
+        <div class="panel-head"><h2>Muayene notu</h2></div>
+        <div class="panel-body appointment-note">
+            <div class="notes">@(string.IsNullOrWhiteSpace(a.Notes) ? "Henüz muayene notu girilmedi. Randevu tamamlandığında ilgili hekim tarafından kaydedilir." : a.Notes)</div>
+            @if (canDecide)
+            {
+                <form method="post" action="/Portal/Status/@a.Id" class="appointment-decision" data-appointment-decision>
+                    @Html.AntiForgeryToken()
+                    <div class="mb-3">
+                        <label for="Status" class="form-label">Randevu kararı</label>
+                        <select class="form-select" id="Status" name="Status">
+                            <option value="Onaylandi">Onayla</option>
+                            <option value="Reddedildi">Reddet</option>
+                            @if (vet && a.Status == "Onaylandi") { <option value="Tamamlandi">Tamamlandı</option> }
+                        </select>
+                    </div>
+                    @if (vet)
+                    {
+                        <div class="mb-3">
+                            <label class="form-label" for="Notes">Muayene notu</label>
+                            <textarea id="Notes" name="Notes" class="form-control" rows="4" maxlength="3000" aria-describedby="appointment-note-help">@a.Notes</textarea>
+                            <small id="appointment-note-help">Tamamlamak için muayene notu zorunludur.</small>
+                        </div>
+                    }
+                    else { <p>Muayene notunu yalnızca atanan hekim yazar.</p> }
+                    <button class="btn btn-primary" type="submit">Kararı kaydet</button>
+                </form>
+            }
+        </div>
+    </section>
+</div>
+@section Styles { <link rel="stylesheet" href="~/css/appointments.css" asp-append-version="true" /> }
+@section Scripts { <script src="~/js/appointments.js" asp-append-version="true"></script> }
+
+@model DashboardPage
+@{
+    ViewData["Title"] = "Genel bakış";
+    var tr = System.Globalization.CultureInfo.GetCultureInfo("tr-TR");
+    var today = DateOnly.FromDateTime(Model.LocalNow);
+    var upcoming = Model.UpcomingAppointments;
+    var vaccines = Model.Vaccines.Where(x => x.NextDose >= today).OrderBy(x => x.NextDose).ToList();
+    var vet = User.IsInRole("Veteriner") && !User.IsInRole("Admin");
+    string DateLabel(DateOnly date) => date == today ? "Bugün" : date == today.AddDays(1) ? "Yarın" : date.ToString("d MMMM yyyy", tr);
+}
+<div class="page-head dashboard-heading"><div><h1>Genel bakış</h1><p>@(vet ? "Takip ettiğiniz hastaların randevuları ve aşıları." : "Randevuları ve sağlık kayıtlarını tek yerden takip edin.")</p></div>
+@if (Model.Pets.Count > 0) {
+    <div class="dashboard-filter"><label class="form-label" for="dashboard-pet">Hayvana göre filtrele</label><select class="form-select" id="dashboard-pet" aria-controls="dashboard-next dashboard-appointments dashboard-vaccines"><option value="">Tüm hayvanlar</option>@foreach (var pet in Model.Pets.OrderBy(x => x.Name, StringComparer.Create(tr, true))) { <option value="@pet.Id">@pet.Name</option> }</select></div>
+}
+</div>
+<section class="panel dashboard-next" id="dashboard-next" aria-labelledby="next-heading">
+    <div class="panel-head"><h2 id="next-heading">Sıradaki randevu</h2><img class="dashboard-icon" src="~/assets/icons/calendar-days.svg" alt="" width="24" height="24"></div>
+    <div class="dashboard-next-body" aria-live="polite">
+    @for (var i = 0; i < upcoming.Count; i++) {
+        var a = upcoming[i];
+        <div class="next-record" data-dashboard-record data-pet="@a.PetId" hidden="@(i != 0)">
+            <div><span class="date-flag">@DateLabel(DateOnly.FromDateTime(a.StartsAt)) · @a.StartsAt.ToString("HH:mm")</span><h3>@a.PetName · @a.ServiceName</h3><p>@a.VeterinarianName · @a.StartsAt.ToString("d MMMM yyyy", tr)</p></div>
+            <a asp-action="AppointmentDetails" asp-route-id="@a.Id" class="btn btn-outline-primary">Detayı görüntüle</a>
+        </div>
+    }
+    <div class="next-record" data-dashboard-empty hidden="@(upcoming.Count > 0)"><div><strong>Yaklaşan randevu yok.</strong><p>@(vet ? "Mevcut kayıtları randevu listesinde görebilirsiniz." : "Yeni bir kontrol için uygun bir gün ve saat seçin.")</p></div><a class="btn btn-primary" asp-action="@(vet ? "Appointments" : "AppointmentForm")">@(vet ? "Randevulara git" : "Randevu oluştur")</a></div>
+    </div>
+</section>
+<div class="dashboard-records">
+    <section class="panel" id="dashboard-appointments" aria-labelledby="appointments-heading">
+        <div class="panel-head"><h2 id="appointments-heading">Yaklaşan randevular <span class="record-count" data-dashboard-count>@upcoming.Count</span></h2><a asp-action="Appointments">Tüm randevular →</a></div>
+        <div class="panel-body"><ul class="dashboard-list">
+            @foreach (var a in upcoming) {
+                <li data-dashboard-record data-pet="@a.PetId"><div><span class="date-flag">@DateLabel(DateOnly.FromDateTime(a.StartsAt)) · @a.StartsAt.ToString("HH:mm")</span><a class="record-link" asp-action="AppointmentDetails" asp-route-id="@a.Id">@a.PetName · @a.ServiceName</a><small>@a.VeterinarianName</small></div><span class="pill @a.Status">@(a.Status == "Onaylandi" ? "Onaylandı" : a.Status)</span></li>
+            }
+        </ul><p class="empty-note" data-dashboard-empty hidden="@(upcoming.Count > 0)">Bu seçim için yaklaşan randevu yok.</p></div>
+    </section>
+    <section class="panel" id="dashboard-vaccines" aria-labelledby="vaccines-heading">
+        <div class="panel-head"><h2 id="vaccines-heading">Yaklaşan aşılar <span class="record-count" data-dashboard-count>@vaccines.Count</span></h2><a asp-action="Vaccines">Aşı takvimi →</a></div>
+        <div class="panel-body"><ul class="dashboard-list">
+            @foreach (var v in vaccines) {
+                <li data-dashboard-record data-pet="@v.PetId"><div><span class="date-flag">@DateLabel(v.NextDose!.Value)</span><strong>@v.Name</strong><small>@v.PetName</small></div></li>
+            }
+        </ul><p class="empty-note" data-dashboard-empty hidden="@(vaccines.Count > 0)">Planlanan aşı dozu bulunmuyor.</p></div>
+    </section>
+</div>
+<div class="dashboard-records">
+    <section class="panel"><div class="panel-head"><h2>@(vet ? "Hasta dosyaları" : "Evcil hayvanlarım")</h2><a asp-action="Pets">Tüm kayıtlar →</a></div><div class="panel-body pet-list">
+        @foreach (var pet in Model.Pets.Take(3)) {
+            <a class="pet-row" asp-action="PetDetails" asp-route-id="@pet.Id"><span class="pet-initial"><img src="~/assets/icons/paw-print.svg" alt="" width="20" height="20"></span><div><strong>@pet.Name</strong><small>@pet.Species · @pet.Breed</small></div><span class="pet-weight">@pet.Weight.ToString("N1", tr) kg</span><span class="pet-open" aria-hidden="true">→</span></a>
+        }
+        @if (Model.Pets.Count == 0) { <p class="empty-note">Henüz hayvan kaydı bulunmuyor.</p> }
+    </div></section>
+    <section class="panel"><div class="panel-head"><h2>@Model.Clinic.Name</h2><a asp-action="Vets">Veteriner hekimler →</a></div><div class="panel-body"><p>@Model.Clinic.Address<br>@Model.Clinic.Phone</p></div></section>
+</div>
+@model PetsCatalogPage
+@section Styles { <link rel="stylesheet" href="~/css/catalog.css" asp-append-version="true" /> }
+@{
+    ViewData["Title"] = Model.IsVet ? "Hastalarım" : "Evcil hayvanlarım";
+    var species = Model.Pets.Select(p => p.Species).Distinct().Order(StringComparer.Create(CatalogText.Turkish, true));
+}
+<div class="page-head">
+    <div><h1>@ViewData["Title"]</h1><p>Profilleri ve sağlık dosyalarını bir arada görün.</p></div>
+    @if (Model.CanManage && Model.Pets.Count > 0)
+    {
+        <a class="btn btn-primary" asp-action="PetForm">Yeni dost ekle</a>
+    }
+</div>
+<div class="catalog" data-catalog-filter>
+    @if (Model.Pets.Count == 0)
+    {
+        <div class="catalog-empty">
+            <img src="~/assets/icons/paw-print.svg" width="32" height="32" alt="" />
+            <h2>Henüz evcil hayvan kaydı yok.</h2>
+            @if (Model.CanManage)
+            {
+                <p>Sağlık takibine başlamak için bir profil oluşturun.</p>
+                <a class="btn btn-primary" asp-action="PetForm">Yeni dost ekle</a>
+            }
+        </div>
+    }
+    else
+    {
+        <div class="catalog-toolbar" data-filter-controls hidden>
+            <div class="catalog-field"><label for="pet-search">Hayvan adı</label><input id="pet-search" class="form-control" type="search" autocomplete="off" placeholder="Ada göre ara" data-catalog-search /></div>
+            <div class="catalog-field"><label for="species-filter">Tür</label><select id="species-filter" class="form-select" data-catalog-select><option value="">Tüm türler</option>@foreach (var type in species) { <option value="@type">@type</option> }</select></div>
+            <p class="catalog-count" role="status"><span data-catalog-count>@Model.Pets.Count</span> evcil hayvan</p>
+        </div>
+        <div class="catalog-grid">
+            @foreach (var pet in Model.Pets)
+            {
+                <article class="catalog-card" data-catalog-card data-name="@pet.Name" data-filter-value="@pet.Species">
+                    <header class="catalog-card-head">
+                        <span class="catalog-icon"><img src="~/assets/icons/paw-print.svg" width="24" height="24" alt="" /></span>
+                        <div><h2>@pet.Name</h2><p>@pet.Species · @pet.Breed</p></div>
+                    </header>
+                    <dl class="catalog-facts"><div><dt>Yaş</dt><dd>@CatalogText.Age(pet.BirthDate, Model.Today)</dd></div><div><dt>Kilo</dt><dd>@pet.Weight.ToString("0.##", CatalogText.Turkish) kg</dd></div></dl>
+                    <div class="catalog-actions">
+                        <a class="btn btn-primary" asp-action="PetDetails" asp-route-id="@pet.Id">Sağlık dosyasını aç</a>
+                        @if (Model.CanManage)
+                        {
+                            <a class="btn btn-outline-primary" asp-action="PetForm" asp-route-id="@pet.Id">Düzenle</a>
+                            <button class="btn btn-outline-danger" type="button" hidden data-delete-url="@Url.Action("DeletePet", new { id = pet.Id })" data-delete-title="@pet.Name silinsin mi?">Sil</button>
+                        }
+                    </div>
+                </article>
+            }
+        </div>
+        <p class="catalog-empty" data-catalog-no-results hidden>Filtrelere uygun evcil hayvan bulunamadı.</p>
+    }
+    @if (Model.CanManage && Model.Pets.Count > 0)
+    {
+        @await Html.PartialAsync("_CatalogDeleteDialog", "Evcil hayvanın kaydı ve aşı bilgileri kaldırılır. Bu işlem geri alınamaz.")
+    }
+</div>
+@section Scripts { <script src="~/js/catalog.js" asp-append-version="true" defer></script> }
+
+@model VaccineCatalogPage
+@section Styles { <link rel="stylesheet" href="~/css/catalog.css" asp-append-version="true" /> }
+@{
+    ViewData["Title"] = "Aşı takvimi";
+    var upcoming = Model.Upcoming.ToList();
+    var dateFormat = "dd MMMM yyyy";
+}
+<div class="page-head">
+    <div><h1>Aşı takvimi</h1><p>Yaklaşan dozları ve tamamlanan aşıları takip edin.</p></div>
+    @if (Model.Records.Count > 0 || Model.PetId.HasValue)
+    {
+        <a class="btn btn-primary" asp-action="VaccineForm" asp-route-petId="@Model.PetId">Aşı kaydı ekle</a>
+    }
+</div>
+<div class="catalog">
+    @if (Model.Records.Count == 0 && !Model.PetId.HasValue)
+    {
+        <div class="catalog-empty">
+            <img src="~/assets/icons/syringe.svg" width="32" height="32" alt="" />
+            <h2>Henüz aşı kaydı eklenmedi</h2>
+            @if (Model.Pets.Count > 0)
+            {
+                <p>İlk aşıyı ekleyerek sağlık geçmişini ve sonraki dozu takip edin.</p>
+                <a class="btn btn-primary" asp-action="VaccineForm">Aşı kaydı ekle</a>
+            }
+            else if (!User.IsInRole("Veteriner") || User.IsInRole("Admin"))
+            {
+                <p>Aşı kaydı eklemek için önce bir evcil hayvan profili oluşturun.</p>
+                <a class="btn btn-primary" asp-action="PetForm">Yeni dost ekle</a>
+            }
+        </div>
+    }
+    else
+    {
+        <div class="catalog-toolbar">
+            <form class="catalog-filter-form" method="get" asp-action="Vaccines">
+                @if (Model.Calendar) { <input type="hidden" name="gorunum" value="takvim" /><input type="hidden" name="ay" value="@Model.MonthKey" /> }
+                <div class="catalog-field">
+                    <label for="vaccine-pet">Evcil hayvan</label>
+                    <select id="vaccine-pet" name="petId" class="form-select">
+                        <option value="">Tüm evcil hayvanlar</option>
+                        @foreach (var pet in Model.Pets) { <option value="@pet.Id" selected="@(Model.PetId == pet.Id)">@pet.Name</option> }
+                    </select>
+                </div>
+                <button class="btn btn-outline-primary" type="submit">Uygula</button>
+            </form>
+            <nav class="catalog-segment" aria-label="Aşı görünümü">
+                <a asp-action="Vaccines" asp-route-petId="@Model.PetId" aria-current="@(Model.Calendar ? null : "page")">Liste</a>
+                <a asp-action="Vaccines" asp-route-petId="@Model.PetId" asp-route-gorunum="takvim" aria-current="@(Model.Calendar ? "page" : null)">Takvim</a>
+            </nav>
+        </div>
+        @if (Model.Records.Count == 0)
+        {
+            <p class="catalog-empty">Bu evcil hayvan için henüz aşı kaydı eklenmedi.</p>
+        }
+        else if (Model.Calendar)
+        {
+            @await Html.PartialAsync("_VaccineCalendar", Model)
+        }
+        else
+        {
+            <section class="catalog-history" aria-labelledby="upcoming-doses">
+                <header><h2 id="upcoming-doses">Yaklaşan dozlar</h2><p>@upcoming.Count planlanan doz</p></header>
+                @if (upcoming.Count == 0) { <p class="catalog-history-empty">Yaklaşan doz bulunmuyor.</p> }
+                else
+                {
+                    <ul>
+                        @foreach (var dose in upcoming)
+                        {
+                            var next = dose.NextDose.GetValueOrDefault();
+                            <li><div><h3>@dose.Name</h3><p>@dose.PetName</p></div><time class="catalog-date-tag" datetime="@next.ToString("yyyy-MM-dd")">@next.ToString(dateFormat, CatalogText.Turkish)</time></li>
+                        }
+                    </ul>
+                }
+            </section>
+            <section class="catalog-history" aria-labelledby="vaccine-history">
+                <header><h2 id="vaccine-history">Geçmiş aşılar</h2><p>@Model.Records.Count uygulama</p></header>
+                <ul>
+                    @foreach (var record in Model.History)
+                    {
+                        <li>
+                            <div><h3>@record.Name</h3><p>@record.PetName</p></div>
+                            <time datetime="@record.GivenDate.ToString("yyyy-MM-dd")">@record.GivenDate.ToString(dateFormat, CatalogText.Turkish)</time>
+                            <div class="catalog-actions">
+                                <a class="btn btn-outline-primary" asp-action="VaccineForm" asp-route-id="@record.Id">Düzenle</a>
+                                <button class="btn btn-outline-danger" type="button" hidden data-delete-url="@Url.Action("DeleteVaccine", new { id = record.Id })" data-delete-title="@record.PetName – @record.Name kaydı silinsin mi?">Sil</button>
+                            </div>
+                        </li>
+                    }
+                </ul>
+            </section>
+            @await Html.PartialAsync("_CatalogDeleteDialog", "Aşı kaydı ve planlanan sonraki doz kaldırılır. Bu işlem geri alınamaz.")
+        }
+    }
+</div>
+@section Scripts { <script src="~/js/catalog.js" asp-append-version="true" defer></script> }
+
+
